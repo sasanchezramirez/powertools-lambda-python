@@ -830,3 +830,41 @@ def test_async_batch_processor_non_lambda_uses_asyncio_run(sqs_event_factory, mo
     # THEN record is processed successfully using asyncio.run()
     assert result == {"batchItemFailures": []}
     assert result == {"batchItemFailures": []}
+
+
+def test_sqs_fifo_raise_on_entire_batch_failure_false():
+    # GIVEN a processor configured to NOT raise on entire batch failure
+    processor = SqsFifoPartialProcessor(raise_on_entire_batch_failure=False)
+
+    records = [
+        {"body": "fail", "attributes": {"MessageGroupId": "1"}, "messageId": "1"},
+        {"body": "fail", "attributes": {"MessageGroupId": "1"}, "messageId": "2"},
+    ]
+
+    def handler(record):
+        raise ValueError("Boom")
+
+    # WHEN we process a batch where everything fails
+    with processor(records=records, handler=handler):
+        processor.process()
+
+    # THEN no exception should be raised (if it were True, BatchProcessingError would be raised)
+    response = processor.response()
+    assert len(response["batchItemFailures"]) == 2
+
+
+def test_sqs_fifo_raise_on_entire_batch_failure_true_by_default():
+    # GIVEN a processor with default configuration (raise_on_entire_batch_failure=True)
+    processor = SqsFifoPartialProcessor()
+
+    records = [
+        {"body": "fail", "attributes": {"MessageGroupId": "1"}, "messageId": "1"},
+    ]
+
+    def handler(record):
+        raise ValueError("Boom")
+
+    # WHEN we process a batch where everything fails
+    with pytest.raises(BatchProcessingError):
+        with processor(records=records, handler=handler):
+            processor.process()
